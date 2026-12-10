@@ -7,6 +7,7 @@ import {
   Clock,
   Disc3,
   ExternalLink,
+  Moon,
   Music2,
   Play,
   Search,
@@ -14,7 +15,6 @@ import {
   Smile,
   Sparkles,
   Sun,
-  Moon,
   Zap,
 } from "lucide-react";
 import {
@@ -46,9 +46,14 @@ export default function MyanmarSpotifyPulsePage() {
   const [sortField, setSortField] = useState<SortField>("popularity");
   const [sortAsc, setSortAsc] = useState(false);
 
-  // Spotlight & Audio Player State
+  // Spotlight & Inline Audio Player State
   const [manualTrackId, setManualTrackId] = useState<string | null>(null);
   const [showPlayer, setShowPlayer] = useState(false);
+  const [resolvedMedia, setResolvedMedia] = useState<{
+    provider: "spotify" | "youtube" | null;
+    id: string | null;
+    loading: boolean;
+  }>({ provider: null, id: null, loading: false });
 
   useEffect(() => {
     loadAllTracks().then((data) => {
@@ -104,6 +109,48 @@ export default function MyanmarSpotifyPulsePage() {
     }
     return filteredTracks[0];
   }, [filteredTracks, manualTrackId]);
+
+  // Automatically look up the Spotify/YouTube ID when the player is opened
+  useEffect(() => {
+    if (!showPlayer || !activeTrack) return;
+
+    if (activeTrack.spotifyId) {
+      setResolvedMedia({
+        provider: "spotify",
+        id: activeTrack.spotifyId,
+        loading: false,
+      });
+      return;
+    }
+
+    let cancelled = false;
+    setResolvedMedia({ provider: null, id: null, loading: true });
+
+    fetch(
+      `/api/resolve-track?q=${encodeURIComponent(
+        `${activeTrack.title} ${activeTrack.artist.split(",")[0]}`
+      )}`
+    )
+      .then((res) => res.json())
+      .then((data) => {
+        if (!cancelled) {
+          setResolvedMedia({
+            provider: data.provider || null,
+            id: data.id || null,
+            loading: false,
+          });
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setResolvedMedia({ provider: null, id: null, loading: false });
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [showPlayer, activeTrack]);
 
   const topArtists = useMemo(() => {
     const counts: Record<string, number> = {};
@@ -161,9 +208,7 @@ export default function MyanmarSpotifyPulsePage() {
   return (
     <div
       className={`min-h-screen transition-colors duration-300 ${
-        isDark
-          ? "bg-[#070B0E] text-zinc-100"
-          : "bg-[#F4F7F6] text-zinc-900"
+        isDark ? "bg-[#070B0E] text-zinc-100" : "bg-[#F4F7F6] text-zinc-900"
       }`}
     >
       {/* Top Glass Header */}
@@ -273,7 +318,7 @@ export default function MyanmarSpotifyPulsePage() {
 
         {/* Hero Bento Grid */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-          {/* Left 7 Cols: Track Spotlight + Embedded Player */}
+          {/* Left 7 Cols: Track Spotlight + Inline Audio Player */}
           <div
             className={`lg:col-span-7 rounded-3xl border p-6 sm:p-7 flex flex-col justify-between relative overflow-hidden ${
               isDark
@@ -297,7 +342,6 @@ export default function MyanmarSpotifyPulsePage() {
                 </span>
               </div>
 
-              {/* Generous leading-[1.6] for Burmese Unicode diacritics */}
               <h3 className="text-2xl sm:text-4xl font-extrabold leading-[1.6] py-1">
                 {loading
                   ? "Loading Myanmar Charts..."
@@ -354,20 +398,40 @@ export default function MyanmarSpotifyPulsePage() {
                 </span>
               </div>
 
-              {/* Embedded Spotify Compact Player (152px) or Direct Link Fallback */}
+              {/* Inline Spotify or Audio Embed Player */}
               {showPlayer && activeTrack && (
                 <div className="pt-1">
-                  {activeTrack.spotifyId ? (
+                  {resolvedMedia.loading ? (
+                    <div
+                      className={`h-[152px] rounded-2xl border flex items-center justify-center text-xs font-mono ${
+                        isDark
+                          ? "bg-black/40 border-white/10 text-[#1DB954]"
+                          : "bg-white/80 border-black/10 text-emerald-700"
+                      }`}
+                    >
+                      Loading player for {activeTrack.title}...
+                    </div>
+                  ) : resolvedMedia.provider === "spotify" && resolvedMedia.id ? (
                     <iframe
-                      key={activeTrack.spotifyId}
+                      key={resolvedMedia.id}
                       title={`Spotify player for ${activeTrack.title}`}
-                      src={`https://open.spotify.com/embed/track/${activeTrack.spotifyId}?utm_source=generator&theme=${
+                      src={`https://open.spotify.com/embed/track/${resolvedMedia.id}?utm_source=generator&theme=${
                         isDark ? 0 : 1
                       }`}
                       width="100%"
                       height="152"
                       allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture"
                       loading="lazy"
+                      className="rounded-2xl border border-white/10"
+                    />
+                  ) : resolvedMedia.provider === "youtube" && resolvedMedia.id ? (
+                    <iframe
+                      key={resolvedMedia.id}
+                      title={`Audio player for ${activeTrack.title}`}
+                      src={`https://www.youtube.com/embed/${resolvedMedia.id}?autoplay=1`}
+                      width="100%"
+                      height="152"
+                      allow="autoplay; encrypted-media; picture-in-picture"
                       className="rounded-2xl border border-white/10"
                     />
                   ) : (
@@ -378,9 +442,7 @@ export default function MyanmarSpotifyPulsePage() {
                           : "bg-white/90 border-black/10 text-zinc-700"
                       }`}
                     >
-                      <span>
-                        No direct Spotify track ID in CSV—open directly:
-                      </span>
+                      <span>Could not auto-embed this track—open directly:</span>
                       <div className="flex items-center gap-2">
                         <a
                           href={`https://open.spotify.com/search/${encodeURIComponent(
@@ -413,7 +475,6 @@ export default function MyanmarSpotifyPulsePage() {
           {/* Right 5 Cols: Spotify Index + Active Dataset + 4 Telemetry Tiles */}
           <div className="lg:col-span-5 space-y-5">
             <div className="grid grid-cols-2 gap-5">
-              {/* Spotify Popularity Ring */}
               <div
                 className={`rounded-3xl border p-5 flex flex-col items-center justify-center text-center ${cardSurface}`}
               >
@@ -430,7 +491,6 @@ export default function MyanmarSpotifyPulsePage() {
                 </div>
               </div>
 
-              {/* Active Dataset Summary */}
               <div
                 className={`rounded-3xl border p-5 flex flex-col justify-between ${cardSurface}`}
               >
@@ -454,8 +514,9 @@ export default function MyanmarSpotifyPulsePage() {
               </div>
             </div>
 
-            {/* 4 Audio Telemetry Micro-Cards */}
-            <div className={`rounded-3xl border p-5 grid grid-cols-4 gap-3 text-center ${cardSurface}`}>
+            <div
+              className={`rounded-3xl border p-5 grid grid-cols-4 gap-3 text-center ${cardSurface}`}
+            >
               <div>
                 <Activity className="w-4 h-4 mx-auto text-[#1DB954] mb-1" />
                 <span className="text-[10px] uppercase text-zinc-400 block">
@@ -651,9 +712,7 @@ export default function MyanmarSpotifyPulsePage() {
                 return (
                   <button
                     key={artist}
-                    onClick={() =>
-                      setSelectedArtist(active ? null : artist)
-                    }
+                    onClick={() => setSelectedArtist(active ? null : artist)}
                     className="w-full flex items-center gap-3 text-left group cursor-pointer"
                   >
                     <span className="w-24 text-xs truncate font-medium group-hover:text-[#1DB954]">
