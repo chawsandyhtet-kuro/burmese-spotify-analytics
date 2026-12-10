@@ -2,54 +2,88 @@ import Papa from "papaparse";
 
 export interface TrackRow {
   id: string;
+  year: string;
   rank: number;
-  chartLabel: string;
   title: string;
   artist: string;
   album: string;
-  releaseYear: string;
+  genre: string;
   popularity: number;
-  durationMin: string;
-  bpm: number;
-  camelot: string;
+  tempo: number;
   energy: number;
   danceability: number;
-  acoustic: number;
   valence: number;
-  genre: string;
+  acousticness: number;
+  keyLabel: string;
+  durationMin: string;
+  spotifyId?: string;
 }
 
-const PLAYLIST_FILES = [
-  { file: "/data/top_2026.csv", label: "Top 100 (2026)" },
-  { file: "/data/burmese_top_100.csv", label: "Top 100 (2025)" },
-  { file: "/data/Burmese Pop Mix.csv", label: "Top 100 (2024)" },
+const FILES = [
+  { year: "2026", path: "/data/2026.csv" },
+  { year: "2025", path: "/data/2025.csv" },
+  { year: "2024", path: "/data/2024.csv" },
 ];
 
-function getField(row: Record<string, string>, candidates: string[]): string {
-  const normalizedMap: Record<string, string> = {};
-  for (const [key, val] of Object.entries(row)) {
-    const cleanKey = key.replace(/^\uFEFF/, "").trim().toLowerCase();
-    normalizedMap[cleanKey] = (val || "").trim();
-  }
-  for (const c of candidates) {
-    const match = normalizedMap[c.toLowerCase()];
-    if (match) return match;
-  }
-  return "";
+const PITCH_CLASSES = [
+  "C",
+  "C#",
+  "D",
+  "Eb",
+  "E",
+  "F",
+  "F#",
+  "G",
+  "Ab",
+  "A",
+  "Bb",
+  "B",
+];
+
+function formatDuration(msRaw: string | undefined): string {
+  const ms = Number(msRaw);
+  if (!ms || Number.isNaN(ms)) return "3:30";
+  const totalSec = Math.floor(ms / 1000);
+  const mins = Math.floor(totalSec / 60);
+  const secs = totalSec % 60;
+  return `${mins}:${secs.toString().padStart(2, "0")}`;
 }
 
-function normalizePercent(raw: string, fallback: number): number {
-  const n = Number(raw);
-  if (isNaN(n) || raw === "") return fallback;
-  return Math.round(n <= 1 ? n * 100 : n);
+function formatKey(keyRaw: string | undefined, modeRaw: string | undefined): string {
+  const k = Number(keyRaw);
+  if (Number.isNaN(k) || k < 0 || k > 11) return "KEY —";
+  const pitch = PITCH_CLASSES[k];
+  const mode = Number(modeRaw) === 0 ? "Min" : "Maj";
+  return `${pitch} ${mode}`;
 }
 
-export async function fetchBurmeseTracks(): Promise<TrackRow[]> {
+function normalizePercent(val: string | undefined): number {
+  const num = Number(val);
+  if (Number.isNaN(num)) return 0;
+  return num <= 1 ? Math.round(num * 100) : Math.round(num);
+}
+
+function extractSpotifyId(row: Record<string, string>): string | undefined {
+  const raw =
+    row["Spotify ID"] ||
+    row["Track ID"] ||
+    row["Track URI"] ||
+    row["Track URL"] ||
+    row["External URLs"] ||
+    row["URI"] ||
+    "";
+  const match = raw.match(
+    /(?:spotify:track:|track\/|^)([a-zA-Z0-9]{22})(?:[?&#]|$)/
+  );
+  return match ? match[1] : undefined;
+}
+
+export async function loadAllTracks(): Promise<TrackRow[]> {
   const allTracks: TrackRow[] = [];
 
-  for (const source of PLAYLIST_FILES) {
+  for (const file of FILES) {
     try {
-      const res = await fetch(encodeURI(source.file));
+      const res = await fetch(file.path);
       if (!res.ok) continue;
       const csvText = await res.text();
 
@@ -58,52 +92,46 @@ export async function fetchBurmeseTracks(): Promise<TrackRow[]> {
         skipEmptyLines: true,
       });
 
-      parsed.data.forEach((row, idx) => {
+      parsed.data.forEach((row, index) => {
         const title =
-          getField(row, ["song", "track name", "name", "title"]) || "Unknown Track";
+          row["Track Name"] || row["Title"] || row["Name"] || row["Song"] || "";
         const artist =
-          getField(row, ["artist", "artist name(s)", "artists"]) || "Unknown Artist";
-        const album = getField(row, ["album", "album name"]);
-        const rawDate = getField(row, ["album date", "release date", "year"]);
-        const yearMatch = rawDate.match(/\b(19|20)\d{2}\b/);
-        const releaseYear = yearMatch ? yearMatch[0] : "2024";
+          row["Artist Name(s)"] ||
+          row["Artist"] ||
+          row["Artists"] ||
+          "Unknown Artist";
 
-        const pop = Number(getField(row, ["popularity"]) || 0);
-        const bpm = Math.round(Number(getField(row, ["bpm"]) || 115));
-        const camelot = getField(row, ["camelot"]) || "8A";
-        const energy = normalizePercent(getField(row, ["energy"]), 65);
-        const danceability = normalizePercent(
-          getField(row, ["dance", "danceability"]),
-          68
-        );
-        const acoustic = normalizePercent(getField(row, ["acoustic"]), 32);
-        const valence = normalizePercent(getField(row, ["valence"]), 52);
-
-        const rawGenre = getField(row, ["genres", "genre"]);
-        const genre = rawGenre ? rawGenre.split(",")[0].trim() : "Burmese Pop";
-        const durationMin = getField(row, ["duration"]) || "3:30";
+        if (!title.trim()) return;
 
         allTracks.push({
-          id: `${source.label}-${idx + 1}`,
-          rank: idx + 1,
-          chartLabel: source.label,
-          title,
-          artist,
-          album,
-          releaseYear,
-          popularity: pop,
-          durationMin,
-          bpm,
-          camelot,
-          energy,
-          danceability,
-          acoustic,
-          valence,
-          genre,
+          id: `${file.year}-${index}-${title.slice(0, 12)}`,
+          year: file.year,
+          rank: index + 1,
+          title: title.trim(),
+          artist: artist.replace(/;/g, ", ").trim(),
+          album: (row["Album Name"] || row["Album"] || title).trim(),
+          genre: (
+            row["Genres"]?.split(",")[0] ||
+            row["Genre"] ||
+            "Burmese Pop"
+          )
+            .trim()
+            .toUpperCase(),
+          popularity: Math.round(Number(row["Popularity"] || 0)),
+          tempo: Math.round(Number(row["Tempo"] || row["BPM"] || 115)),
+          energy: normalizePercent(row["Energy"]),
+          danceability: normalizePercent(row["Danceability"]),
+          valence: normalizePercent(row["Valence"]),
+          acousticness: normalizePercent(row["Acousticness"]),
+          keyLabel: `${formatKey(row["Key"], row["Mode"])} · ${file.year}`,
+          durationMin: formatDuration(
+            row["Duration (ms)"] || row["Duration_ms"]
+          ),
+          spotifyId: extractSpotifyId(row),
         });
       });
-    } catch {
-      // Skip if optional CSV file is missing
+    } catch (err) {
+      console.error(`Failed loading ${file.path}:`, err);
     }
   }
 

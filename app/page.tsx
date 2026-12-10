@@ -1,734 +1,612 @@
 "use client";
 
 import React, { useEffect, useMemo, useState } from "react";
-import { fetchBurmeseTracks, TrackRow } from "../lib/loadTracks";
 import {
-  BarChart,
-  Bar,
-  XAxis,
-  YAxis,
-  Tooltip,
-  ResponsiveContainer,
-  Cell,
-  RadarChart,
-  PolarGrid,
-  PolarAngleAxis,
-  Radar,
-} from "recharts";
-import {
-  Search,
-  Disc3,
-  Zap,
   Activity,
-  Sparkles,
-  SlidersHorizontal,
-  Music,
-  Smile,
+  ArrowUpDown,
   Clock,
-  Flame,
+  Disc3,
+  ExternalLink,
+  Music2,
+  Play,
+  Search,
+  SlidersHorizontal,
+  Smile,
+  Sparkles,
   Sun,
   Moon,
-  ArrowUpDown,
-  X,
+  Zap,
 } from "lucide-react";
+import {
+  PolarAngleAxis,
+  PolarGrid,
+  Radar,
+  RadarChart,
+  ResponsiveContainer,
+  Tooltip,
+} from "recharts";
+import { loadAllTracks, TrackRow } from "@/lib/loadTracks";
 
-const TAB_ORDER = [
-  "All",
-  "Top 100 (2026)",
-  "Top 100 (2025)",
-  "Top 100 (2024)",
-];
+type YearFilter = "ALL" | "2026" | "2025" | "2024";
+type VibeFilter = "ALL" | "HIGH_ENERGY" | "DANCE" | "CHILL" | "RECENT";
+type SortField = "popularity" | "tempo" | "energy" | "danceability" | "rank";
 
-type SortOption =
-  | "pop-desc"
-  | "pop-asc"
-  | "energy-desc"
-  | "bpm-desc"
-  | "year-desc"
-  | "rank-asc";
-
-export default function DashboardPage() {
+export default function MyanmarSpotifyPulsePage() {
   const [tracks, setTracks] = useState<TrackRow[]>([]);
-  const [search, setSearch] = useState("");
-  const [selectedPlaylist, setSelectedPlaylist] = useState("All");
-  const [selectedTag, setSelectedTag] = useState("All");
+  const [loading, setLoading] = useState(true);
+  const [isDark, setIsDark] = useState(true);
+
+  // Filters & Sorting
+  const [yearFilter, setYearFilter] = useState<YearFilter>("ALL");
+  const [vibeFilter, setVibeFilter] = useState<VibeFilter>("ALL");
+  const [searchQuery, setSearchQuery] = useState("");
+  const [selectedArtist, setSelectedArtist] = useState<string | null>(null);
   const [minEnergy, setMinEnergy] = useState(0);
   const [minPopularity, setMinPopularity] = useState(0);
-  const [sortBy, setSortBy] = useState<SortOption>("pop-desc");
+  const [sortField, setSortField] = useState<SortField>("popularity");
+  const [sortAsc, setSortAsc] = useState(false);
+
+  // Spotlight & Audio Player State
   const [manualTrackId, setManualTrackId] = useState<string | null>(null);
-  const [isDark, setIsDark] = useState(true);
-  const [loading, setLoading] = useState(true);
+  const [showPlayer, setShowPlayer] = useState(false);
 
   useEffect(() => {
-    fetchBurmeseTracks()
-      .then((data) => {
-        setTracks(data);
-      })
-      .finally(() => setLoading(false));
+    loadAllTracks().then((data) => {
+      setTracks(data);
+      setLoading(false);
+    });
   }, []);
 
-  const playlists = useMemo(() => {
-    const existing = new Set(tracks.map((t) => t.chartLabel));
-    return TAB_ORDER.filter((tab) => tab === "All" || existing.has(tab));
-  }, [tracks]);
+  const filteredTracks = useMemo(() => {
+    return tracks
+      .filter((t) => {
+        if (yearFilter !== "ALL" && t.year !== yearFilter) return false;
+        if (selectedArtist && !t.artist.includes(selectedArtist)) return false;
+        if (t.energy < minEnergy) return false;
+        if (t.popularity < minPopularity) return false;
 
-  // Filter + Sort tracks (defaults to Highest Popularity -> Lowest across all playlists)
-  const sortedFilteredTracks = useMemo(() => {
-    const filtered = tracks.filter((t) => {
-      const q = search.toLowerCase();
-      const matchesQuery =
-        t.title.toLowerCase().includes(q) ||
-        t.artist.toLowerCase().includes(q) ||
-        t.genre.toLowerCase().includes(q);
-      const matchesPlaylist =
-        selectedPlaylist === "All" || t.chartLabel === selectedPlaylist;
-      const matchesEnergy = t.energy >= minEnergy;
-      const matchesPop = t.popularity >= minPopularity;
+        if (vibeFilter === "HIGH_ENERGY" && t.energy < 70) return false;
+        if (vibeFilter === "DANCE" && t.danceability < 70) return false;
+        if (vibeFilter === "CHILL" && t.acousticness < 45) return false;
+        if (vibeFilter === "RECENT" && t.year === "2024") return false;
 
-      let matchesTag = true;
-      if (selectedTag === "#HighEnergy") matchesTag = t.energy >= 70;
-      if (selectedTag === "#DanceVibe") matchesTag = t.danceability >= 70;
-      if (selectedTag === "#ChillAcoustic") matchesTag = t.acoustic >= 50;
-      if (selectedTag === "#2025_2026")
-        matchesTag = t.releaseYear === "2025" || t.releaseYear === "2026";
-
-      return (
-        matchesQuery &&
-        matchesPlaylist &&
-        matchesEnergy &&
-        matchesPop &&
-        matchesTag
-      );
-    });
-
-    return [...filtered].sort((a, b) => {
-      switch (sortBy) {
-        case "pop-desc":
-          return b.popularity - a.popularity || a.rank - b.rank;
-        case "pop-asc":
-          return a.popularity - b.popularity || a.rank - b.rank;
-        case "energy-desc":
-          return b.energy - a.energy || b.popularity - a.popularity;
-        case "bpm-desc":
-          return b.bpm - a.bpm || b.popularity - a.popularity;
-        case "year-desc":
+        if (searchQuery.trim()) {
+          const q = searchQuery.toLowerCase();
           return (
-            b.releaseYear.localeCompare(a.releaseYear) ||
-            b.popularity - a.popularity
+            t.title.toLowerCase().includes(q) ||
+            t.artist.toLowerCase().includes(q) ||
+            t.genre.toLowerCase().includes(q)
           );
-        case "rank-asc":
-          return a.rank - b.rank || b.popularity - a.popularity;
-        default:
-          return b.popularity - a.popularity;
-      }
-    });
+        }
+        return true;
+      })
+      .sort((a, b) => {
+        const diff = a[sortField] - b[sortField];
+        return sortAsc ? diff : -diff;
+      });
   }, [
     tracks,
-    search,
-    selectedPlaylist,
+    yearFilter,
+    vibeFilter,
+    searchQuery,
+    selectedArtist,
     minEnergy,
     minPopularity,
-    selectedTag,
-    sortBy,
+    sortField,
+    sortAsc,
   ]);
 
-  // Best track in current view (highest popularity overall if sortBy is pop-desc),
-  // unless user explicitly clicked a specific song in the table
-  const bestInView = useMemo(() => {
-    if (!sortedFilteredTracks.length) return undefined;
-    return [...sortedFilteredTracks].sort(
-      (a, b) => b.popularity - a.popularity || a.rank - b.rank
-    )[0];
-  }, [sortedFilteredTracks]);
-
   const activeTrack = useMemo(() => {
+    if (filteredTracks.length === 0) return null;
     if (manualTrackId) {
-      const found = sortedFilteredTracks.find((t) => t.id === manualTrackId);
+      const found = filteredTracks.find((t) => t.id === manualTrackId);
       if (found) return found;
     }
-    return bestInView;
-  }, [manualTrackId, sortedFilteredTracks, bestInView]);
+    return filteredTracks[0];
+  }, [filteredTracks, manualTrackId]);
 
-  // Top 7 Artists
-  const topArtistsData = useMemo(() => {
+  const topArtists = useMemo(() => {
     const counts: Record<string, number> = {};
-    sortedFilteredTracks.forEach((t) => {
-      const primary = t.artist.split(/[,;]/)[0].trim();
-      if (primary && primary !== "Unknown Artist") {
-        counts[primary] = (counts[primary] || 0) + 1;
-      }
+    filteredTracks.forEach((t) => {
+      const primary = t.artist.split(",")[0].trim();
+      if (primary) counts[primary] = (counts[primary] || 0) + 1;
     });
     return Object.entries(counts)
-      .map(([name, songs]) => ({ name, songs }))
-      .sort((a, b) => b.songs - a.songs)
+      .sort((a, b) => b[1] - a[1])
       .slice(0, 7);
-  }, [sortedFilteredTracks]);
+  }, [filteredTracks]);
 
-  // Radar Audio DNA for Active Track vs Playlist Avg
   const radarData = useMemo(() => {
-    const avg = (fn: (t: TrackRow) => number) =>
-      sortedFilteredTracks.length
-        ? Math.round(
-            sortedFilteredTracks.reduce((acc, t) => acc + fn(t), 0) /
-              sortedFilteredTracks.length
-          )
-        : 50;
+    if (!activeTrack || filteredTracks.length === 0) return [];
+    const avg = (key: keyof TrackRow) =>
+      Math.round(
+        filteredTracks.reduce((sum, t) => sum + Number(t[key] || 0), 0) /
+          filteredTracks.length
+      );
 
     return [
-      {
-        metric: "Energy",
-        track: activeTrack?.energy ?? 65,
-        average: avg((t) => t.energy),
-      },
+      { metric: "Energy", track: activeTrack.energy, avg: avg("energy") },
       {
         metric: "Dance",
-        track: activeTrack?.danceability ?? 70,
-        average: avg((t) => t.danceability),
+        track: activeTrack.danceability,
+        avg: avg("danceability"),
       },
-      {
-        metric: "Mood",
-        track: activeTrack?.valence ?? 55,
-        average: avg((t) => t.valence),
-      },
+      { metric: "Mood", track: activeTrack.valence, avg: avg("valence") },
       {
         metric: "Acoustic",
-        track: activeTrack?.acoustic ?? 30,
-        average: avg((t) => t.acoustic),
+        track: activeTrack.acousticness,
+        avg: avg("acousticness"),
       },
       {
         metric: "Popularity",
-        track: activeTrack?.popularity ?? 45,
-        average: avg((t) => t.popularity),
+        track: activeTrack.popularity,
+        avg: avg("popularity"),
       },
     ];
-  }, [activeTrack, sortedFilteredTracks]);
+  }, [activeTrack, filteredTracks]);
 
-  const ringPercent = activeTrack ? Math.min(activeTrack.popularity, 100) : 0;
-  const radius = 44;
-  const circumference = 2 * Math.PI * radius;
-  const strokeDashoffset = circumference - (ringPercent / 100) * circumference;
+  const handleSort = (field: SortField) => {
+    if (sortField === field) {
+      setSortAsc(!sortAsc);
+    } else {
+      setSortField(field);
+      setSortAsc(field === "rank");
+    }
+  };
 
-  const glassCard = isDark
-    ? "bg-white/[0.04] backdrop-blur-2xl border border-white/15 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.15)]"
-    : "bg-white/75 backdrop-blur-2xl border border-black/10 shadow-[0_12px_36px_rgba(15,23,42,0.06),inset_0_1px_0_0_rgba(255,255,255,0.9)]";
+  const cardSurface = isDark
+    ? "bg-white/[0.04] border-white/10 backdrop-blur-xl"
+    : "bg-white/85 border-black/10 backdrop-blur-xl shadow-sm";
 
   return (
     <div
-      className={`min-h-screen relative overflow-x-hidden transition-colors duration-300 selection:bg-[#1DB954] selection:text-black ${
-        isDark ? "bg-[#06070B] text-zinc-100" : "bg-[#F3F6F9] text-zinc-900"
+      className={`min-h-screen transition-colors duration-300 ${
+        isDark
+          ? "bg-[#070B0E] text-zinc-100"
+          : "bg-[#F4F7F6] text-zinc-900"
       }`}
     >
-      {/* Iridescent Aurora Background Orbs */}
-      <div className="pointer-events-none fixed inset-0 overflow-hidden">
-        <div
-          className={`absolute -top-32 left-1/4 w-[520px] h-[520px] rounded-full blur-[140px] ${
-            isDark ? "bg-[#1DB954]/20" : "bg-[#1DB954]/25"
-          }`}
-        />
-        <div
-          className={`absolute top-1/3 -right-24 w-[480px] h-[480px] rounded-full blur-[140px] ${
-            isDark ? "bg-cyan-500/15" : "bg-cyan-400/25"
-          }`}
-        />
-        <div
-          className={`absolute bottom-0 left-10 w-[500px] h-[420px] rounded-full blur-[150px] ${
-            isDark ? "bg-violet-600/15" : "bg-violet-400/20"
-          }`}
-        />
-      </div>
-
-      <div className="relative max-w-[1400px] mx-auto p-4 sm:p-6 lg:p-8 space-y-6">
-        {/* Floating Glass Top Navbar */}
-        <nav
-          className={`rounded-full backdrop-blur-2xl px-5 py-3 flex flex-wrap items-center justify-between gap-4 transition-colors ${
-            isDark
-              ? "bg-white/[0.04] border border-white/15 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.18),0_12px_40px_rgba(0,0,0,0.45)]"
-              : "bg-white/80 border border-black/10 shadow-[0_10px_30px_rgba(15,23,42,0.06)]"
-          }`}
-        >
+      {/* Top Glass Header */}
+      <header
+        className={`sticky top-0 z-30 border-b backdrop-blur-xl ${
+          isDark
+            ? "bg-[#070B0E]/85 border-white/10"
+            : "bg-white/85 border-black/10"
+        }`}
+      >
+        <div className="max-w-7xl mx-auto px-4 sm:px-8 py-4 flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-full bg-gradient-to-tr from-[#1DB954] via-emerald-400 to-cyan-300 flex items-center justify-center text-black shadow-[0_0_20px_rgba(29,185,84,0.45)]">
+            <div className="w-10 h-10 rounded-full bg-[#1DB954] flex items-center justify-center text-black shadow-[0_0_20px_rgba(29,185,84,0.45)]">
               <Disc3 className="w-5 h-5" />
             </div>
             <div>
-              <span className="font-bold tracking-wider text-sm uppercase block leading-none">
+              <h1 className="text-sm font-extrabold tracking-wider uppercase">
                 MYANMAR PULSE
-              </span>
-              <span
-                className={`text-[10px] tracking-widest uppercase ${
-                  isDark ? "text-emerald-300/80" : "text-emerald-700 font-medium"
-                }`}
-              >
-                Spotify Audio Lab
+              </h1>
+              <span className="text-[10px] tracking-[0.2em] uppercase text-[#1DB954] font-semibold block">
+                SPOTIFY AUDIO LAB
               </span>
             </div>
           </div>
 
-          {/* Ordered Playlist Filter Pills */}
-          <div className="flex flex-wrap items-center gap-1.5">
-            {playlists.map((pl) => {
-              const active = selectedPlaylist === pl;
-              return (
-                <button
-                  key={pl}
-                  onClick={() => {
-                    setSelectedPlaylist(pl);
-                    setManualTrackId(null); // Reset spotlight to #1 best of that playlist
-                  }}
-                  className={`px-3.5 py-1.5 rounded-full text-xs font-medium transition-all cursor-pointer ${
-                    active
-                      ? "bg-gradient-to-r from-[#1DB954] to-emerald-400 text-black font-semibold shadow-[0_0_20px_rgba(29,185,84,0.4)]"
-                      : isDark
-                      ? "text-zinc-300 hover:bg-white/10"
-                      : "text-zinc-600 hover:bg-black/5"
-                  }`}
-                >
-                  {pl === "All" ? `ALL CHARTS (${tracks.length})` : pl}
-                </button>
-              );
-            })}
+          {/* Year Filter Pills */}
+          <div className="flex items-center gap-1.5 flex-wrap">
+            {(
+              [
+                { id: "ALL", label: `ALL CHARTS (${tracks.length})` },
+                { id: "2026", label: "Top 100 (2026)" },
+                { id: "2025", label: "Top 100 (2025)" },
+                { id: "2024", label: "Top 100 (2024)" },
+              ] as const
+            ).map((tab) => (
+              <button
+                key={tab.id}
+                onClick={() => setYearFilter(tab.id)}
+                className={`px-3.5 py-1.5 rounded-full text-xs font-bold transition-all cursor-pointer ${
+                  yearFilter === tab.id
+                    ? "bg-[#1DB954] text-black shadow-[0_0_16px_rgba(29,185,84,0.35)]"
+                    : isDark
+                    ? "text-zinc-400 hover:text-white hover:bg-white/5"
+                    : "text-zinc-600 hover:text-black hover:bg-black/5"
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
           </div>
 
-          {/* Right Controls: Search Pill + Light/Dark Mode Toggle */}
-          <div className="flex items-center gap-2.5 w-full sm:w-auto">
-            <div className="relative flex-1 sm:w-60">
-              <Search className="w-4 h-4 text-zinc-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+          {/* Search + Theme Toggle */}
+          <div className="flex items-center gap-2.5">
+            <div className="relative">
+              <Search className="w-3.5 h-3.5 absolute left-3.5 top-1/2 -translate-y-1/2 text-zinc-400" />
               <input
                 type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Search track, artist, genre..."
-                value={search}
-                onChange={(e) => {
-                  setSearch(e.target.value);
-                  setManualTrackId(null);
-                }}
-                className={`w-full rounded-full pl-9 pr-8 py-1.5 text-xs focus:outline-none focus:border-[#1DB954] transition-colors ${
+                className={`pl-9 pr-4 py-1.5 rounded-full text-xs border outline-none w-48 sm:w-60 ${
                   isDark
-                    ? "bg-black/40 border border-white/15 text-white placeholder:text-zinc-400"
-                    : "bg-zinc-100/90 border border-black/10 text-zinc-900 placeholder:text-zinc-500"
+                    ? "bg-white/5 border-white/10 text-white placeholder:text-zinc-500 focus:border-[#1DB954]"
+                    : "bg-black/5 border-black/10 text-black placeholder:text-zinc-500 focus:border-[#1DB954]"
                 }`}
               />
-              {search && (
-                <button
-                  onClick={() => {
-                    setSearch("");
-                    setManualTrackId(null);
-                  }}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-zinc-600"
-                >
-                  <X className="w-3.5 h-3.5" />
-                </button>
-              )}
             </div>
 
             <button
               onClick={() => setIsDark(!isDark)}
-              aria-label="Toggle light or dark mode"
-              title={isDark ? "Switch to Light Mode" : "Switch to Dark Mode"}
-              className={`p-2 rounded-full border transition-all cursor-pointer shrink-0 ${
+              aria-label="Toggle theme"
+              className={`p-2 rounded-full border cursor-pointer ${
                 isDark
-                  ? "bg-white/5 border-white/15 text-amber-300 hover:bg-white/15"
-                  : "bg-zinc-900 text-amber-300 border-zinc-900 hover:bg-zinc-800 shadow-sm"
+                  ? "bg-white/5 border-white/10 text-amber-300"
+                  : "bg-black/5 border-black/10 text-zinc-800"
               }`}
             >
               {isDark ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
             </button>
           </div>
-        </nav>
+        </div>
+      </header>
 
-        {/* Top Dashboard Title & Description */}
-        <header className="px-1 pt-1 flex flex-col md:flex-row md:items-end justify-between gap-3">
+      <main className="max-w-7xl mx-auto px-4 sm:px-8 py-8 space-y-6">
+        {/* Page Title Row */}
+        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
           <div>
-            <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight">
+            <h2 className="text-2xl sm:text-4xl font-extrabold tracking-tight">
               Trending Burmese Songs on Spotify
-            </h1>
+            </h2>
             <p
-              className={`text-xs sm:text-sm mt-1 max-w-2xl leading-relaxed ${
+              className={`text-xs sm:text-sm mt-1 max-w-2xl ${
                 isDark ? "text-zinc-400" : "text-zinc-600"
               }`}
             >
-              Interactive audio telemetry across Myanmar&apos;s Top 100 charts (2024–2026) — ranked by Spotify popularity with BPM, energy, danceability, and harmonic key insights.
+              Interactive audio telemetry across Myanmar&apos;s Top 100 charts
+              (2024–2026) — ranked by Spotify popularity with live playback, BPM,
+              energy, and harmonic key insights.
             </p>
           </div>
+          <span
+            className={`px-3.5 py-1.5 rounded-full border text-xs font-mono self-start sm:self-auto ${cardSurface}`}
+          >
+            {filteredTracks.length} Tracks · 3 Annual Charts
+          </span>
+        </div>
+
+        {/* Hero Bento Grid */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+          {/* Left 7 Cols: Track Spotlight + Embedded Player */}
           <div
-            className={`text-[11px] font-mono rounded-full px-3.5 py-1.5 self-start md:self-auto border ${
+            className={`lg:col-span-7 rounded-3xl border p-6 sm:p-7 flex flex-col justify-between relative overflow-hidden ${
               isDark
-                ? "text-zinc-400 bg-white/[0.03] border-white/10"
-                : "text-zinc-600 bg-white/80 border-black/10"
+                ? "bg-gradient-to-br from-[#10261B] via-[#0E161B] to-[#171226] border-white/15"
+                : "bg-gradient-to-br from-emerald-50 via-white to-indigo-50 border-black/10"
             }`}
           >
-            {tracks.length} Tracks · 3 Annual Charts
-          </div>
-        </header>
-
-        {/* TOP BENTO GRID: Hero Spotlight + 4-Metric Strip + Radial Ring */}
-        <section className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-          {/* Left 7 Cols: Iridescent Track Spotlight Hero Card */}
-          <div
-            className={`lg:col-span-7 relative rounded-3xl backdrop-blur-2xl p-6 sm:p-8 flex flex-col justify-between overflow-hidden border ${
-              isDark
-                ? "bg-gradient-to-br from-[#1DB954]/25 via-cyan-500/10 to-violet-600/20 border-white/20 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.25),0_20px_50px_rgba(0,0,0,0.5)]"
-                : "bg-gradient-to-br from-[#1DB954]/20 via-cyan-400/15 to-violet-400/20 border-black/10 shadow-[0_16px_40px_rgba(15,23,42,0.08)]"
-            }`}
-          >
-            <div className="pointer-events-none absolute -right-14 -bottom-14 w-64 h-64 rounded-full border-[24px] border-[#1DB954]/15 blur-[2px]" />
-
-            <div className="flex flex-wrap items-center gap-2 text-[11px] uppercase tracking-widest font-semibold mb-4">
-              <span
-                className={`px-3 py-1 rounded-full flex items-center gap-1.5 border ${
-                  isDark
-                    ? "bg-black/40 border-white/15 text-emerald-300"
-                    : "bg-white/80 border-black/10 text-emerald-800"
-                }`}
-              >
-                <Sparkles className="w-3.5 h-3.5 text-[#1DB954]" />
-                {manualTrackId
-                  ? `INSPECTING · ${activeTrack?.chartLabel || "TOP 100"}`
-                  : `#1 MOST POPULAR · ${activeTrack?.chartLabel || "ALL CHARTS"}`}
-              </span>
-              <span
-                className={`px-3 py-1 rounded-full border ${
-                  isDark
-                    ? "bg-white/10 border-white/10 text-zinc-200"
-                    : "bg-white/70 border-black/10 text-zinc-700"
-                }`}
-              >
-                KEY {activeTrack?.camelot || "8A"} · {activeTrack?.releaseYear || "2026"}
-              </span>
-              {manualTrackId && (
-                <button
-                  onClick={() => setManualTrackId(null)}
-                  className="px-2.5 py-1 rounded-full bg-[#1DB954] text-black text-[10px] font-bold cursor-pointer hover:opacity-90"
+            <div>
+              <div className="flex flex-wrap items-center gap-2 mb-4">
+                <span className="px-3 py-1 rounded-full bg-[#1DB954]/20 border border-[#1DB954]/40 text-[#1DB954] text-[11px] font-bold uppercase tracking-wider">
+                  #1 MOST POPULAR · TOP 100 ({activeTrack?.year || "2026"})
+                </span>
+                <span
+                  className={`px-3 py-1 rounded-full border text-[11px] font-mono ${
+                    isDark
+                      ? "bg-white/5 border-white/10 text-zinc-300"
+                      : "bg-black/5 border-black/10 text-zinc-700"
+                  }`}
                 >
-                  Back to #1 Top Hit
-                </button>
-              )}
-            </div>
+                  {activeTrack?.keyLabel || "KEY —"}
+                </span>
+              </div>
 
-            {/* Extra vertical breathing room so Burmese stacked vowels/tails never clip */}
-            <div className="py-1">
-              <h2 className="text-2xl sm:text-4xl font-black tracking-tight leading-[1.5] py-1 break-words">
-                {activeTrack?.title || "LOADING TRACKS..."}
-              </h2>
+              {/* Generous leading-[1.6] for Burmese Unicode diacritics */}
+              <h3 className="text-2xl sm:text-4xl font-extrabold leading-[1.6] py-1">
+                {loading
+                  ? "Loading Myanmar Charts..."
+                  : activeTrack?.title || "No matching track"}
+              </h3>
               <p
-                className={`text-sm sm:text-base mt-1.5 font-medium leading-[1.65] py-0.5 ${
-                  isDark ? "text-zinc-200/90" : "text-zinc-700"
+                className={`text-sm sm:text-base leading-[1.6] ${
+                  isDark ? "text-zinc-300" : "text-zinc-700"
                 }`}
               >
-                {activeTrack?.artist || "—"}
-                {activeTrack?.album ? ` · ${activeTrack.album}` : ""}
+                {activeTrack?.artist} · {activeTrack?.album}
               </p>
             </div>
 
             <div
-              className={`flex flex-wrap items-center gap-3 mt-5 pt-5 border-t ${
+              className={`mt-6 pt-5 border-t space-y-4 ${
                 isDark ? "border-white/15" : "border-black/10"
               }`}
             >
-              <span className="px-4 py-2 rounded-full bg-gradient-to-r from-[#1DB954] via-emerald-400 to-cyan-300 text-black text-xs font-bold uppercase tracking-wider shadow-[0_0_25px_rgba(29,185,84,0.35)]">
-                {activeTrack?.genre || "Burmese Pop"}
-              </span>
-              <span
-                className={`px-4 py-2 rounded-full border text-xs flex items-center gap-1.5 ${
-                  isDark
-                    ? "bg-white/10 border-white/15 text-zinc-200"
-                    : "bg-white/80 border-black/10 text-zinc-800"
-                }`}
-              >
-                <Clock className="w-3.5 h-3.5 text-[#1DB954]" />
-                {activeTrack?.durationMin || "3:30"}
-              </span>
-              <span
-                className={`text-xs ml-auto ${
-                  isDark ? "text-zinc-300/80" : "text-zinc-600"
-                }`}
-              >
-                Click any song below to inspect
-              </span>
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <button
+                    onClick={() => setShowPlayer(!showPlayer)}
+                    className="px-4 py-2 rounded-full bg-gradient-to-r from-[#1DB954] via-emerald-400 to-cyan-300 text-black text-xs font-extrabold uppercase tracking-wider shadow-[0_0_25px_rgba(29,185,84,0.35)] inline-flex items-center gap-1.5 cursor-pointer hover:opacity-95 transition-opacity"
+                  >
+                    <Play className="w-3.5 h-3.5 fill-black" />
+                    <span>{showPlayer ? "Hide Player" : "Play Track"}</span>
+                  </button>
+
+                  <span
+                    className={`px-3.5 py-2 rounded-full border text-xs font-semibold ${
+                      isDark
+                        ? "bg-white/10 border-white/15 text-emerald-300"
+                        : "bg-white/80 border-black/10 text-emerald-800"
+                    }`}
+                  >
+                    {activeTrack?.genre || "BURMESE POP"}
+                  </span>
+
+                  <span
+                    className={`px-3.5 py-2 rounded-full border text-xs flex items-center gap-1.5 ${
+                      isDark
+                        ? "bg-white/10 border-white/15 text-zinc-200"
+                        : "bg-white/80 border-black/10 text-zinc-800"
+                    }`}
+                  >
+                    <Clock className="w-3.5 h-3.5 text-[#1DB954]" />
+                    {activeTrack?.durationMin || "3:30"}
+                  </span>
+                </div>
+
+                <span className="text-xs text-zinc-400">
+                  Click any song below to play &amp; inspect
+                </span>
+              </div>
+
+              {/* Embedded Spotify Compact Player (152px) or Direct Link Fallback */}
+              {showPlayer && activeTrack && (
+                <div className="pt-1">
+                  {activeTrack.spotifyId ? (
+                    <iframe
+                      key={activeTrack.spotifyId}
+                      title={`Spotify player for ${activeTrack.title}`}
+                      src={`https://open.spotify.com/embed/track/${activeTrack.spotifyId}?utm_source=generator&theme=${
+                        isDark ? 0 : 1
+                      }`}
+                      width="100%"
+                      height="152"
+                      allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture"
+                      loading="lazy"
+                      className="rounded-2xl border border-white/10"
+                    />
+                  ) : (
+                    <div
+                      className={`p-3.5 rounded-2xl border flex flex-wrap items-center justify-between gap-3 text-xs ${
+                        isDark
+                          ? "bg-black/40 border-white/15 text-zinc-300"
+                          : "bg-white/90 border-black/10 text-zinc-700"
+                      }`}
+                    >
+                      <span>
+                        No direct Spotify track ID in CSV—open directly:
+                      </span>
+                      <div className="flex items-center gap-2">
+                        <a
+                          href={`https://open.spotify.com/search/${encodeURIComponent(
+                            `${activeTrack.title} ${activeTrack.artist}`
+                          )}`}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="px-3 py-1.5 rounded-full bg-[#1DB954] text-black font-bold inline-flex items-center gap-1"
+                        >
+                          Spotify <ExternalLink className="w-3 h-3" />
+                        </a>
+                        <a
+                          href={`https://music.youtube.com/search?q=${encodeURIComponent(
+                            `${activeTrack.title} ${activeTrack.artist}`
+                          )}`}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="px-3 py-1.5 rounded-full bg-rose-500 text-white font-bold inline-flex items-center gap-1"
+                        >
+                          YT Music <ExternalLink className="w-3 h-3" />
+                        </a>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
           </div>
 
-          {/* Right 5 Cols: Radial Popularity Ring + 4-Stat Glass Grid */}
-          <div className="lg:col-span-5 flex flex-col gap-5">
-            <div className="grid grid-cols-2 gap-4">
-              {/* Circular Radial Progress Card */}
+          {/* Right 5 Cols: Spotify Index + Active Dataset + 4 Telemetry Tiles */}
+          <div className="lg:col-span-5 space-y-5">
+            <div className="grid grid-cols-2 gap-5">
+              {/* Spotify Popularity Ring */}
               <div
-                className={`rounded-3xl p-5 flex flex-col items-center justify-center text-center ${glassCard}`}
+                className={`rounded-3xl border p-5 flex flex-col items-center justify-center text-center ${cardSurface}`}
               >
-                <span
-                  className={`text-[10px] uppercase tracking-widest mb-2 ${
-                    isDark ? "text-zinc-400" : "text-zinc-500"
-                  }`}
-                >
+                <span className="text-[10px] font-bold uppercase tracking-widest text-zinc-400 mb-3">
                   SPOTIFY INDEX
                 </span>
-                <div className="relative w-24 h-24 flex items-center justify-center">
-                  <svg className="w-24 h-24 -rotate-90" viewBox="0 0 100 100">
-                    <circle
-                      cx="50"
-                      cy="50"
-                      r={radius}
-                      stroke={isDark ? "rgba(255,255,255,0.1)" : "rgba(0,0,0,0.08)"}
-                      strokeWidth="8"
-                      fill="transparent"
-                    />
-                    <circle
-                      cx="50"
-                      cy="50"
-                      r={radius}
-                      stroke="#1DB954"
-                      strokeWidth="8"
-                      strokeLinecap="round"
-                      fill="transparent"
-                      strokeDasharray={circumference}
-                      strokeDashoffset={strokeDashoffset}
-                      className="transition-all duration-500"
-                    />
-                  </svg>
-                  <div className="absolute inset-0 flex flex-col items-center justify-center">
-                    <span className="text-xl font-extrabold">
-                      {ringPercent}%
-                    </span>
-                    <span
-                      className={`text-[9px] uppercase ${
-                        isDark ? "text-emerald-300" : "text-emerald-700 font-semibold"
-                      }`}
-                    >
-                      POPULARITY
-                    </span>
-                  </div>
-                </div>
-              </div>
-
-              {/* Active Dataset / Filtered Count Card */}
-              <div
-                className={`rounded-3xl p-5 flex flex-col justify-between backdrop-blur-2xl border ${
-                  isDark
-                    ? "bg-gradient-to-b from-cyan-500/15 to-white/[0.03] border-white/15 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.15)]"
-                    : "bg-gradient-to-b from-cyan-500/15 to-white/80 border-black/10 shadow-[0_12px_36px_rgba(15,23,42,0.06)]"
-                }`}
-              >
-                <span
-                  className={`text-[10px] uppercase tracking-widest ${
-                    isDark ? "text-cyan-300" : "text-cyan-700 font-semibold"
-                  }`}
-                >
-                  ACTIVE DATASET
-                </span>
-                <div>
-                  <p className="text-4xl font-black tracking-tight">
-                    {sortedFilteredTracks.length}
-                  </p>
-                  <p
-                    className={`text-xs mt-1 ${
-                      isDark ? "text-zinc-300" : "text-zinc-600"
-                    }`}
-                  >
-                    Songs matching filters
-                  </p>
-                </div>
-                <div
-                  className={`text-[11px] border-t pt-2 leading-relaxed ${
-                    isDark
-                      ? "text-zinc-400 border-white/10"
-                      : "text-zinc-500 border-black/10"
-                  }`}
-                >
-                  Top Artist:{" "}
-                  <span
-                    className={`font-semibold ${
-                      isDark ? "text-white" : "text-zinc-900"
-                    }`}
-                  >
-                    {topArtistsData[0]?.name || "—"}
+                <div className="w-24 h-24 rounded-full border-4 border-[#1DB954] flex flex-col items-center justify-center shadow-[0_0_25px_rgba(29,185,84,0.2)]">
+                  <span className="text-2xl font-extrabold">
+                    {activeTrack?.popularity ?? 0}%
+                  </span>
+                  <span className="text-[9px] uppercase tracking-wider text-zinc-400">
+                    POPULARITY
                   </span>
                 </div>
               </div>
+
+              {/* Active Dataset Summary */}
+              <div
+                className={`rounded-3xl border p-5 flex flex-col justify-between ${cardSurface}`}
+              >
+                <span className="text-[10px] font-bold uppercase tracking-widest text-zinc-400">
+                  ACTIVE DATASET
+                </span>
+                <div>
+                  <span className="text-4xl font-extrabold block">
+                    {filteredTracks.length}
+                  </span>
+                  <span className="text-xs text-zinc-400">
+                    Songs matching filters
+                  </span>
+                </div>
+                <p className="text-xs text-zinc-400 truncate">
+                  Top Artist:{" "}
+                  <strong className="text-[#1DB954]">
+                    {topArtists[0]?.[0] || "—"}
+                  </strong>
+                </p>
+              </div>
             </div>
 
-            {/* Bottom 4-Metric Glass Strip */}
-            <div
-              className={`rounded-3xl p-5 grid grid-cols-4 divide-x text-center ${glassCard} ${
-                isDark ? "divide-white/10" : "divide-black/10"
-              }`}
-            >
-              <div className="px-2">
-                <Activity className="w-4 h-4 text-[#1DB954] mx-auto mb-1.5" />
+            {/* 4 Audio Telemetry Micro-Cards */}
+            <div className={`rounded-3xl border p-5 grid grid-cols-4 gap-3 text-center ${cardSurface}`}>
+              <div>
+                <Activity className="w-4 h-4 mx-auto text-[#1DB954] mb-1" />
                 <span className="text-[10px] uppercase text-zinc-400 block">
                   TEMPO
                 </span>
                 <span className="text-lg font-extrabold">
-                  {activeTrack?.bpm || 120}
+                  {activeTrack?.tempo ?? 0}
                 </span>
-                <span className="text-[9px] text-zinc-400 block">BPM</span>
+                <span className="text-[9px] text-zinc-500 block">BPM</span>
               </div>
-              <div className="px-2">
-                <Zap className="w-4 h-4 text-cyan-500 mx-auto mb-1.5" />
+              <div>
+                <Zap className="w-4 h-4 mx-auto text-cyan-400 mb-1" />
                 <span className="text-[10px] uppercase text-zinc-400 block">
                   ENERGY
                 </span>
                 <span className="text-lg font-extrabold">
-                  {activeTrack?.energy ?? 65}%
+                  {activeTrack?.energy ?? 0}%
                 </span>
-                <span className="text-[9px] text-zinc-400 block">POWER</span>
+                <span className="text-[9px] text-zinc-500 block">POWER</span>
               </div>
-              <div className="px-2">
-                <Flame className="w-4 h-4 text-violet-500 mx-auto mb-1.5" />
+              <div>
+                <Music2 className="w-4 h-4 mx-auto text-indigo-400 mb-1" />
                 <span className="text-[10px] uppercase text-zinc-400 block">
                   DANCE
                 </span>
                 <span className="text-lg font-extrabold">
-                  {activeTrack?.danceability ?? 70}%
+                  {activeTrack?.danceability ?? 0}%
                 </span>
-                <span className="text-[9px] text-zinc-400 block">GROOVE</span>
+                <span className="text-[9px] text-zinc-500 block">GROOVE</span>
               </div>
-              <div className="px-2">
-                <Smile className="w-4 h-4 text-amber-500 mx-auto mb-1.5" />
+              <div>
+                <Smile className="w-4 h-4 mx-auto text-amber-400 mb-1" />
                 <span className="text-[10px] uppercase text-zinc-400 block">
                   MOOD
                 </span>
                 <span className="text-lg font-extrabold">
-                  {activeTrack?.valence ?? 55}%
+                  {activeTrack?.valence ?? 0}%
                 </span>
-                <span className="text-[9px] text-zinc-400 block">VALENCE</span>
+                <span className="text-[9px] text-zinc-500 block">VALENCE</span>
               </div>
             </div>
           </div>
-        </section>
+        </div>
 
-        {/* MIDDLE BENTO ROW: Interactive Vibe Sliders & Chips + Radar Audio DNA + Artist Chart */}
-        <section className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-          {/* Left 4 Cols: Glass Vibe Controls */}
-          <div
-            className={`lg:col-span-4 rounded-3xl p-6 flex flex-col justify-between space-y-5 ${glassCard}`}
-          >
-            <div>
-              <div className="flex items-center justify-between mb-3">
-                <span className="text-xs font-bold uppercase tracking-wider flex items-center gap-2">
-                  <SlidersHorizontal className="w-4 h-4 text-[#1DB954]" />
-                  Vibe & Audio Filters
-                </span>
-                {(minEnergy > 0 || minPopularity > 0 || selectedTag !== "All") && (
-                  <button
-                    onClick={() => {
-                      setMinEnergy(0);
-                      setMinPopularity(0);
-                      setSelectedTag("All");
-                      setManualTrackId(null);
-                    }}
-                    className="text-[11px] text-[#1DB954] font-semibold hover:underline cursor-pointer"
-                  >
-                    Reset
-                  </button>
-                )}
-              </div>
-
-              <div className="flex flex-wrap gap-2 mt-3">
-                {[
-                  { id: "All", label: "#AllTracks" },
-                  { id: "#HighEnergy", label: "#HighEnergy" },
-                  { id: "#DanceVibe", label: "#DanceVibe" },
-                  { id: "#ChillAcoustic", label: "#ChillAcoustic" },
-                  { id: "#2025_2026", label: "#2025–2026" },
-                ].map((tag) => (
-                  <button
-                    key={tag.id}
-                    onClick={() => {
-                      setSelectedTag(tag.id);
-                      setManualTrackId(null);
-                    }}
-                    className={`px-3 py-1.5 rounded-full text-xs border transition-all cursor-pointer ${
-                      selectedTag === tag.id
-                        ? isDark
-                          ? "bg-white/20 border-cyan-300/60 text-white font-semibold shadow-[0_0_15px_rgba(34,211,238,0.25)]"
-                          : "bg-zinc-900 border-zinc-900 text-white font-semibold"
-                        : isDark
-                        ? "bg-black/30 border-white/10 text-zinc-400 hover:text-white"
-                        : "bg-black/[0.04] border-black/10 text-zinc-600 hover:text-zinc-900"
-                    }`}
-                  >
-                    {tag.label}
-                  </button>
-                ))}
-              </div>
+        {/* Middle Analytics Row */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+          {/* Vibe & Audio Sliders */}
+          <div className={`lg:col-span-4 rounded-3xl border p-6 space-y-5 ${cardSurface}`}>
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-extrabold uppercase tracking-wider flex items-center gap-2">
+                <SlidersHorizontal className="w-4 h-4 text-[#1DB954]" />
+                VIBE &amp; AUDIO FILTERS
+              </span>
+              {(vibeFilter !== "ALL" ||
+                selectedArtist ||
+                minEnergy > 0 ||
+                minPopularity > 0) && (
+                <button
+                  onClick={() => {
+                    setVibeFilter("ALL");
+                    setSelectedArtist(null);
+                    setMinEnergy(0);
+                    setMinPopularity(0);
+                  }}
+                  className="text-[11px] text-[#1DB954] font-semibold cursor-pointer"
+                >
+                  Reset
+                </button>
+              )}
             </div>
 
-            <div
-              className={`space-y-4 pt-3 border-t ${
-                isDark ? "border-white/10" : "border-black/10"
-              }`}
-            >
+            <div className="flex flex-wrap gap-2">
+              {(
+                [
+                  { id: "ALL", label: "#AllTracks" },
+                  { id: "HIGH_ENERGY", label: "#HighEnergy" },
+                  { id: "DANCE", label: "#DanceVibe" },
+                  { id: "CHILL", label: "#ChillAcoustic" },
+                  { id: "RECENT", label: "#2025-2026" },
+                ] as const
+              ).map((tag) => (
+                <button
+                  key={tag.id}
+                  onClick={() => setVibeFilter(tag.id)}
+                  className={`px-3 py-1.5 rounded-full text-xs font-semibold border transition-colors cursor-pointer ${
+                    vibeFilter === tag.id
+                      ? "bg-[#1DB954]/20 border-[#1DB954] text-[#1DB954]"
+                      : isDark
+                      ? "bg-white/5 border-white/10 text-zinc-400"
+                      : "bg-black/5 border-black/10 text-zinc-700"
+                  }`}
+                >
+                  {tag.label}
+                </button>
+              ))}
+            </div>
+
+            <div className="space-y-4 pt-2">
               <div>
                 <div className="flex justify-between text-xs mb-1.5">
-                  <span className={isDark ? "text-zinc-300" : "text-zinc-700"}>
-                    Min Energy Level
-                  </span>
-                  <span className="font-mono text-[#1DB954] font-semibold">
+                  <span className="text-zinc-400">Min Energy Level</span>
+                  <span className="font-mono text-[#1DB954] font-bold">
                     {minEnergy}%
                   </span>
                 </div>
                 <input
                   type="range"
                   min={0}
-                  max={90}
-                  step={5}
+                  max={100}
                   value={minEnergy}
-                  onChange={(e) => {
-                    setMinEnergy(Number(e.target.value));
-                    setManualTrackId(null);
-                  }}
+                  onChange={(e) => setMinEnergy(Number(e.target.value))}
                   className="w-full accent-[#1DB954] cursor-pointer"
                 />
               </div>
 
               <div>
                 <div className="flex justify-between text-xs mb-1.5">
-                  <span className={isDark ? "text-zinc-300" : "text-zinc-700"}>
-                    Min Spotify Popularity
-                  </span>
-                  <span className="font-mono text-cyan-500 font-semibold">
+                  <span className="text-zinc-400">Min Spotify Popularity</span>
+                  <span className="font-mono text-cyan-400 font-bold">
                     {minPopularity} / 100
                   </span>
                 </div>
                 <input
                   type="range"
                   min={0}
-                  max={70}
-                  step={5}
+                  max={100}
                   value={minPopularity}
-                  onChange={(e) => {
-                    setMinPopularity(Number(e.target.value));
-                    setManualTrackId(null);
-                  }}
-                  className="w-full accent-cyan-500 cursor-pointer"
+                  onChange={(e) => setMinPopularity(Number(e.target.value))}
+                  className="w-full accent-cyan-400 cursor-pointer"
                 />
               </div>
             </div>
           </div>
 
-          {/* Center 4 Cols: Track Sonic DNA Radar Chart */}
-          <div className={`lg:col-span-4 rounded-3xl p-6 ${glassCard}`}>
-            <div className="flex items-center justify-between mb-1">
-              <h2 className="text-xs font-bold uppercase tracking-wider">
-                Track Sonic DNA vs. Chart Avg
-              </h2>
-            </div>
-            <p
-              className={`text-xs mb-2 leading-[1.75] py-0.5 ${
-                isDark ? "text-zinc-400" : "text-zinc-600"
-              }`}
-            >
+          {/* Sonic DNA Radar */}
+          <div className={`lg:col-span-4 rounded-3xl border p-6 ${cardSurface}`}>
+            <span className="text-xs font-extrabold uppercase tracking-wider block">
+              TRACK SONIC DNA VS. CHART AVG
+            </span>
+            <p className="text-[11px] text-zinc-400 mt-0.5 truncate">
               Green = {activeTrack?.title || "Selected"} · Cyan = Playlist Avg
             </p>
-            <div className="h-60 w-full">
+            <div className="h-56 w-full mt-2">
               <ResponsiveContainer width="100%" height="100%">
                 <RadarChart data={radarData}>
-                  <PolarGrid
-                    stroke={isDark ? "rgba(255,255,255,0.12)" : "rgba(0,0,0,0.12)"}
-                  />
+                  <PolarGrid stroke={isDark ? "#27272A" : "#D4D4D8"} />
                   <PolarAngleAxis
                     dataKey="metric"
-                    tick={{ fill: isDark ? "#d4d4d8" : "#3f3f46", fontSize: 11 }}
+                    tick={{ fill: "#A1A1AA", fontSize: 11 }}
                   />
+                  <Tooltip />
                   <Radar
                     name="Selected Track"
                     dataKey="track"
@@ -737,10 +615,10 @@ export default function DashboardPage() {
                     fillOpacity={0.35}
                   />
                   <Radar
-                    name="Chart Average"
-                    dataKey="average"
-                    stroke="#06b6d4"
-                    fill="#06b6d4"
+                    name="Chart Avg"
+                    dataKey="avg"
+                    stroke="#22D3EE"
+                    fill="#22D3EE"
                     fillOpacity={0.18}
                   />
                 </RadarChart>
@@ -748,306 +626,180 @@ export default function DashboardPage() {
             </div>
           </div>
 
-          {/* Right 4 Cols: Most Featured Artists Bar Chart */}
-          <div className={`lg:col-span-4 rounded-3xl p-6 ${glassCard}`}>
-            <div className="flex items-center justify-between mb-1">
-              <h2 className="text-xs font-bold uppercase tracking-wider">
-                Top Charting Artists
-              </h2>
-              <span className="text-[10px] text-zinc-400">Click bar to filter</span>
+          {/* Top Charting Artists Bar List */}
+          <div className={`lg:col-span-4 rounded-3xl border p-6 space-y-3 ${cardSurface}`}>
+            <div className="flex items-center justify-between">
+              <div>
+                <span className="text-xs font-extrabold uppercase tracking-wider block">
+                  TOP CHARTING ARTISTS
+                </span>
+                <span className="text-[11px] text-zinc-400">
+                  Appearances across active playlists
+                </span>
+              </div>
+              <span className="text-[10px] text-zinc-400">
+                Click bar to filter
+              </span>
             </div>
-            <p
-              className={`text-[11px] mb-3 ${
-                isDark ? "text-zinc-400" : "text-zinc-600"
-              }`}
-            >
-              Appearances across active playlists
-            </p>
-            <div className="h-60 w-full">
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart
-                  data={topArtistsData}
-                  layout="vertical"
-                  margin={{ left: 4, right: 16 }}
-                >
-                  <XAxis type="number" hide />
-                  <YAxis
-                    type="category"
-                    dataKey="name"
-                    stroke={isDark ? "#e4e4e7" : "#27272a"}
-                    fontSize={11}
-                    width={95}
-                    tickLine={false}
-                    axisLine={false}
-                  />
-                  <Tooltip
-                    cursor={{
-                      fill: isDark ? "rgba(255,255,255,0.05)" : "rgba(0,0,0,0.04)",
-                    }}
-                    contentStyle={{
-                      backgroundColor: isDark ? "#0c0d12" : "#ffffff",
-                      borderColor: isDark
-                        ? "rgba(255,255,255,0.15)"
-                        : "rgba(0,0,0,0.1)",
-                      borderRadius: "12px",
-                      color: isDark ? "#f4f4f5" : "#18181b",
-                      fontSize: "12px",
-                    }}
-                  />
-                  <Bar
-                    dataKey="songs"
-                    radius={[0, 8, 8, 0]}
-                    className="cursor-pointer"
-                    onClick={(data) => {
-                      if (data?.name) {
-                        setSearch(String(data.name));
-                        setManualTrackId(null);
-                      }
-                    }}
+
+            <div className="space-y-2.5 pt-1">
+              {topArtists.map(([artist, count], idx) => {
+                const maxCount = topArtists[0]?.[1] || 1;
+                const widthPct = Math.max(18, Math.round((count / maxCount) * 100));
+                const active = selectedArtist === artist;
+
+                return (
+                  <button
+                    key={artist}
+                    onClick={() =>
+                      setSelectedArtist(active ? null : artist)
+                    }
+                    className="w-full flex items-center gap-3 text-left group cursor-pointer"
                   >
-                    {topArtistsData.map((_, i) => (
-                      <Cell
-                        key={`cell-${i}`}
-                        fill={i === 0 ? "#1DB954" : i < 3 ? "#06b6d4" : "#6366f1"}
+                    <span className="w-24 text-xs truncate font-medium group-hover:text-[#1DB954]">
+                      {artist}
+                    </span>
+                    <div className="flex-1 h-5 rounded-md bg-white/5 overflow-hidden">
+                      <div
+                        className={`h-full rounded-md transition-all ${
+                          idx === 0
+                            ? "bg-[#1DB954]"
+                            : idx === 1
+                            ? "bg-cyan-400"
+                            : "bg-indigo-400"
+                        }`}
+                        style={{ width: `${widthPct}%` }}
                       />
-                    ))}
-                  </Bar>
-                </BarChart>
-              </ResponsiveContainer>
+                    </div>
+                    <span className="text-xs font-mono text-zinc-400 w-6 text-right">
+                      {count}
+                    </span>
+                  </button>
+                );
+              })}
             </div>
           </div>
-        </section>
+        </div>
 
-        {/* BOTTOM GLASS LEADERBOARD TABLE WITH SORTING CONTROLS */}
-        <section className={`rounded-3xl overflow-hidden ${glassCard}`}>
-          <div
-            className={`p-6 border-b flex flex-col sm:flex-row sm:items-center justify-between gap-4 ${
-              isDark ? "border-white/10" : "border-black/10"
-            }`}
-          >
+        {/* Interactive Chart Leaderboard */}
+        <div className={`rounded-3xl border overflow-hidden ${cardSurface}`}>
+          <div className="p-6 flex flex-wrap items-center justify-between gap-4 border-b border-white/10">
             <div>
-              <h2 className="text-sm font-bold uppercase tracking-wider">
-                Interactive Chart Leaderboard
-              </h2>
-              <p
-                className={`text-xs mt-0.5 ${
-                  isDark ? "text-zinc-400" : "text-zinc-600"
-                }`}
-              >
-                {loading
-                  ? "Parsing Spotify CSV datasets..."
-                  : `Showing ${sortedFilteredTracks.length} tracks · Click any row to load into the Spotlight & Sonic Radar`}
+              <h3 className="text-sm font-extrabold uppercase tracking-wider flex items-center gap-2">
+                <Sparkles className="w-4 h-4 text-[#1DB954]" />
+                INTERACTIVE CHART LEADERBOARD
+              </h3>
+              <p className="text-xs text-zinc-400 mt-0.5">
+                Click any row to play &amp; inspect audio DNA · Click column headers
+                to sort
               </p>
             </div>
-
-            {/* Sorting Controls */}
-            <div className="flex flex-wrap items-center gap-2">
-              <div
-                className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-full border text-xs ${
-                  isDark
-                    ? "bg-black/40 border-white/15 text-zinc-200"
-                    : "bg-white/90 border-black/10 text-zinc-800"
-                }`}
-              >
-                <ArrowUpDown className="w-3.5 h-3.5 text-[#1DB954]" />
-                <label htmlFor="sort-select" className="text-zinc-400">
-                  Sort:
-                </label>
-                <select
-                  id="sort-select"
-                  value={sortBy}
-                  onChange={(e) => setSortBy(e.target.value as SortOption)}
-                  className="bg-transparent font-semibold focus:outline-none cursor-pointer"
-                >
-                  <option
-                    value="pop-desc"
-                    className={isDark ? "bg-zinc-900 text-white" : "bg-white text-zinc-900"}
-                  >
-                    Popularity: Top to Lowest
-                  </option>
-                  <option
-                    value="pop-asc"
-                    className={isDark ? "bg-zinc-900 text-white" : "bg-white text-zinc-900"}
-                  >
-                    Popularity: Lowest to Top
-                  </option>
-                  <option
-                    value="energy-desc"
-                    className={isDark ? "bg-zinc-900 text-white" : "bg-white text-zinc-900"}
-                  >
-                    Energy: Highest to Lowest
-                  </option>
-                  <option
-                    value="bpm-desc"
-                    className={isDark ? "bg-zinc-900 text-white" : "bg-white text-zinc-900"}
-                  >
-                    Tempo (BPM): Fastest to Slowest
-                  </option>
-                  <option
-                    value="year-desc"
-                    className={isDark ? "bg-zinc-900 text-white" : "bg-white text-zinc-900"}
-                  >
-                    Release Year: Newest First
-                  </option>
-                  <option
-                    value="rank-asc"
-                    className={isDark ? "bg-zinc-900 text-white" : "bg-white text-zinc-900"}
-                  >
-                    Original Playlist Order (#1–100)
-                  </option>
-                </select>
-              </div>
-            </div>
           </div>
 
-          <div className="overflow-x-auto max-h-[520px] overflow-y-auto">
+          <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse">
-              <thead
-                className={`sticky top-0 z-10 text-[11px] uppercase tracking-wider border-b ${
-                  isDark
-                    ? "bg-[#0b0d13] text-zinc-400 border-white/10"
-                    : "bg-[#eef2f6] text-zinc-600 border-black/10"
-                }`}
-              >
-                <tr>
-                  <th className="py-3.5 px-6 w-16">#</th>
-                  <th className="py-3.5 px-4">Track & Artist</th>
-                  <th className="py-3.5 px-4 hidden lg:table-cell">Source</th>
-                  <th className="py-3.5 px-4 hidden md:table-cell">BPM / Key</th>
-                  <th className="py-3.5 px-4 hidden sm:table-cell">Energy</th>
-                  <th className="py-3.5 px-4 w-44">
-                    <button
-                      onClick={() =>
-                        setSortBy(sortBy === "pop-desc" ? "pop-asc" : "pop-desc")
-                      }
-                      className="inline-flex items-center gap-1 hover:text-[#1DB954] transition-colors cursor-pointer uppercase"
-                      title="Toggle Popularity Sort"
-                    >
-                      <span>Popularity</span>
-                      <ArrowUpDown className="w-3 h-3" />
-                    </button>
+              <thead>
+                <tr
+                  className={`text-[11px] uppercase tracking-wider border-b ${
+                    isDark
+                      ? "text-zinc-400 border-white/10 bg-white/[0.02]"
+                      : "text-zinc-600 border-black/10 bg-black/[0.02]"
+                  }`}
+                >
+                  <th className="py-3.5 px-4">Play</th>
+                  <th
+                    onClick={() => handleSort("rank")}
+                    className="py-3.5 px-3 cursor-pointer hover:text-[#1DB954]"
+                  >
+                    Chart # <ArrowUpDown className="w-3 h-3 inline" />
                   </th>
-                  <th className="py-3.5 px-6 text-right">Time</th>
+                  <th className="py-3.5 px-4">Track &amp; Artist</th>
+                  <th className="py-3.5 px-3">Year</th>
+                  <th
+                    onClick={() => handleSort("popularity")}
+                    className="py-3.5 px-4 cursor-pointer hover:text-[#1DB954]"
+                  >
+                    Popularity <ArrowUpDown className="w-3 h-3 inline" />
+                  </th>
+                  <th
+                    onClick={() => handleSort("tempo")}
+                    className="py-3.5 px-3 cursor-pointer hover:text-[#1DB954]"
+                  >
+                    BPM <ArrowUpDown className="w-3 h-3 inline" />
+                  </th>
+                  <th
+                    onClick={() => handleSort("energy")}
+                    className="py-3.5 px-3 cursor-pointer hover:text-[#1DB954]"
+                  >
+                    Energy <ArrowUpDown className="w-3 h-3 inline" />
+                  </th>
+                  <th
+                    onClick={() => handleSort("danceability")}
+                    className="py-3.5 px-3 cursor-pointer hover:text-[#1DB954]"
+                  >
+                    Dance <ArrowUpDown className="w-3 h-3 inline" />
+                  </th>
                 </tr>
               </thead>
-              <tbody
-                className={`divide-y text-sm ${
-                  isDark ? "divide-white/5" : "divide-black/5"
-                }`}
-              >
-                {sortedFilteredTracks.map((track, idx) => {
+              <tbody className="divide-y divide-white/5 text-xs sm:text-sm">
+                {filteredTracks.map((track) => {
                   const isSelected = activeTrack?.id === track.id;
-                  const displayPosition = idx + 1;
                   return (
                     <tr
                       key={track.id}
-                      onClick={() => setManualTrackId(track.id)}
+                      onClick={() => {
+                        setManualTrackId(track.id);
+                        setShowPlayer(true);
+                      }}
                       className={`cursor-pointer transition-colors ${
                         isSelected
-                          ? "bg-gradient-to-r from-[#1DB954]/20 via-cyan-500/10 to-transparent"
+                          ? "bg-[#1DB954]/15"
                           : isDark
                           ? "hover:bg-white/[0.04]"
-                          : "hover:bg-black/[0.03]"
+                          : "hover:bg-black/[0.04]"
                       }`}
                     >
-                      <td className="py-4 px-6 font-mono">
-                        {displayPosition <= 3 ? (
-                          <span className="inline-flex items-center justify-center w-6 h-6 rounded-full bg-gradient-to-tr from-[#1DB954] to-cyan-300 text-black text-xs font-bold">
-                            {displayPosition}
-                          </span>
-                        ) : (
-                          <span className="text-zinc-500">{displayPosition}</span>
-                        )}
-                      </td>
-                      <td className="py-4 px-4">
-                        <div className="font-semibold flex items-center gap-2 leading-[1.7] py-0.5">
-                          <span>{track.title}</span>
-                          {isSelected && (
-                            <Music className="w-3.5 h-3.5 text-[#1DB954] shrink-0" />
-                          )}
-                        </div>
-                        <div
-                          className={`text-xs leading-[1.6] ${
-                            isDark ? "text-zinc-400" : "text-zinc-600"
+                      <td className="py-3.5 px-4">
+                        <span
+                          className={`w-8 h-8 rounded-full inline-flex items-center justify-center ${
+                            isSelected
+                              ? "bg-[#1DB954] text-black"
+                              : "bg-white/10 text-[#1DB954]"
                           }`}
                         >
+                          <Play className="w-3.5 h-3.5 fill-current" />
+                        </span>
+                      </td>
+                      <td className="py-3.5 px-3 font-mono text-zinc-400">
+                        #{track.rank}
+                      </td>
+                      <td className="py-3.5 px-4">
+                        <div className="font-bold leading-[1.6]">
+                          {track.title}
+                        </div>
+                        <div className="text-xs text-zinc-400 leading-[1.5]">
                           {track.artist}
                         </div>
                       </td>
-                      <td className="py-4 px-4 hidden lg:table-cell">
-                        <span
-                          className={`text-[11px] px-2.5 py-1 rounded-full border ${
-                            isDark
-                              ? "bg-white/5 border-white/10 text-zinc-300"
-                              : "bg-black/[0.04] border-black/10 text-zinc-700"
-                          }`}
-                        >
-                          {track.chartLabel}
+                      <td className="py-3.5 px-3">
+                        <span className="px-2.5 py-0.5 rounded-full text-[11px] font-mono bg-white/5 border border-white/10">
+                          {track.year}
                         </span>
                       </td>
-                      <td
-                        className={`py-4 px-4 hidden md:table-cell font-mono text-xs ${
-                          isDark ? "text-zinc-300" : "text-zinc-700"
-                        }`}
-                      >
-                        {track.bpm} BPM ·{" "}
-                        <span
-                          className={
-                            isDark
-                              ? "text-cyan-300"
-                              : "text-cyan-700 font-semibold"
-                          }
-                        >
-                          {track.camelot}
-                        </span>
+                      <td className="py-3.5 px-4 font-bold text-[#1DB954]">
+                        {track.popularity}%
                       </td>
-                      <td
-                        className={`py-4 px-4 hidden sm:table-cell font-mono text-xs ${
-                          isDark
-                            ? "text-emerald-300"
-                            : "text-emerald-700 font-semibold"
-                        }`}
-                      >
-                        {track.energy}%
-                      </td>
-                      <td className="py-4 px-4">
-                        <div className="flex items-center gap-2.5">
-                          <div
-                            className={`w-full rounded-full h-1.5 overflow-hidden ${
-                              isDark ? "bg-white/10" : "bg-black/10"
-                            }`}
-                          >
-                            <div
-                              className="bg-gradient-to-r from-[#1DB954] to-cyan-400 h-full rounded-full"
-                              style={{
-                                width: `${Math.min(track.popularity, 100)}%`,
-                              }}
-                            />
-                          </div>
-                          <span
-                            className={`text-xs font-mono w-7 ${
-                              isDark ? "text-zinc-300" : "text-zinc-700"
-                            }`}
-                          >
-                            {track.popularity}
-                          </span>
-                        </div>
-                      </td>
-                      <td
-                        className={`py-4 px-6 text-right font-mono text-xs ${
-                          isDark ? "text-zinc-400" : "text-zinc-600"
-                        }`}
-                      >
-                        {track.durationMin}
-                      </td>
+                      <td className="py-3.5 px-3 font-mono">{track.tempo}</td>
+                      <td className="py-3.5 px-3">{track.energy}%</td>
+                      <td className="py-3.5 px-3">{track.danceability}%</td>
                     </tr>
                   );
                 })}
               </tbody>
             </table>
           </div>
-        </section>
-      </div>
+        </div>
+      </main>
     </div>
   );
 }
