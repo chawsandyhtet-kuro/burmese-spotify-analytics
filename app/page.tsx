@@ -50,10 +50,12 @@ export default function MyanmarSpotifyPulsePage() {
   const [manualTrackId, setManualTrackId] = useState<string | null>(null);
   const [showPlayer, setShowPlayer] = useState(false);
   const [resolvedMedia, setResolvedMedia] = useState<{
-    provider: "spotify" | "youtube" | null;
-    id: string | null;
+    provider: "spotify" | "audio" | "youtube" | null;
+    id?: string | null;
+    previewUrl?: string | null;
+    artwork?: string | null;
     loading: boolean;
-  }>({ provider: null, id: null, loading: false });
+  }>({ provider: null, loading: false });
 
   useEffect(() => {
     loadAllTracks().then((data) => {
@@ -110,7 +112,7 @@ export default function MyanmarSpotifyPulsePage() {
     return filteredTracks[0];
   }, [filteredTracks, manualTrackId]);
 
-  // Automatically look up the Spotify/YouTube ID when the player is opened
+  // Automatically resolve inline audio preview / embed when player is open
   useEffect(() => {
     if (!showPlayer || !activeTrack) return;
 
@@ -124,7 +126,7 @@ export default function MyanmarSpotifyPulsePage() {
     }
 
     let cancelled = false;
-    setResolvedMedia({ provider: null, id: null, loading: true });
+    setResolvedMedia({ provider: null, loading: true });
 
     fetch(
       `/api/resolve-track?q=${encodeURIComponent(
@@ -137,13 +139,15 @@ export default function MyanmarSpotifyPulsePage() {
           setResolvedMedia({
             provider: data.provider || null,
             id: data.id || null,
+            previewUrl: data.previewUrl || null,
+            artwork: data.artwork || null,
             loading: false,
           });
         }
       })
       .catch(() => {
         if (!cancelled) {
-          setResolvedMedia({ provider: null, id: null, loading: false });
+          setResolvedMedia({ provider: null, loading: false });
         }
       });
 
@@ -398,20 +402,45 @@ export default function MyanmarSpotifyPulsePage() {
                 </span>
               </div>
 
-              {/* Inline Spotify or Audio Embed Player */}
+              {/* Inline Audio / Spotify / YouTube Player */}
               {showPlayer && activeTrack && (
                 <div className="pt-1">
                   {resolvedMedia.loading ? (
                     <div
-                      className={`h-[152px] rounded-2xl border flex items-center justify-center text-xs font-mono ${
+                      className={`h-[84px] rounded-2xl border flex items-center justify-center text-xs font-mono ${
                         isDark
                           ? "bg-black/40 border-white/10 text-[#1DB954]"
                           : "bg-white/80 border-black/10 text-emerald-700"
                       }`}
                     >
-                      Loading player for {activeTrack.title}...
+                      Loading audio player for {activeTrack.title}...
                     </div>
-                  ) : resolvedMedia.provider === "spotify" && resolvedMedia.id ? (
+                  ) : resolvedMedia.provider === "audio" &&
+                    resolvedMedia.previewUrl ? (
+                    <div
+                      className={`p-3.5 rounded-2xl border flex items-center gap-3.5 ${
+                        isDark
+                          ? "bg-black/50 border-white/15"
+                          : "bg-white/90 border-black/10"
+                      }`}
+                    >
+                      {resolvedMedia.artwork && (
+                        <img
+                          src={resolvedMedia.artwork}
+                          alt={activeTrack.title}
+                          className="w-12 h-12 rounded-xl object-cover shrink-0"
+                        />
+                      )}
+                      <audio
+                        key={resolvedMedia.previewUrl}
+                        src={resolvedMedia.previewUrl}
+                        controls
+                        autoPlay
+                        className="w-full h-10"
+                      />
+                    </div>
+                  ) : resolvedMedia.provider === "spotify" &&
+                    resolvedMedia.id ? (
                     <iframe
                       key={resolvedMedia.id}
                       title={`Spotify player for ${activeTrack.title}`}
@@ -424,7 +453,8 @@ export default function MyanmarSpotifyPulsePage() {
                       loading="lazy"
                       className="rounded-2xl border border-white/10"
                     />
-                  ) : resolvedMedia.provider === "youtube" && resolvedMedia.id ? (
+                  ) : resolvedMedia.provider === "youtube" &&
+                    resolvedMedia.id ? (
                     <iframe
                       key={resolvedMedia.id}
                       title={`Audio player for ${activeTrack.title}`}

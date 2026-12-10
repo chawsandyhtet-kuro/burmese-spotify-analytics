@@ -9,32 +9,26 @@ export async function GET(req: Request) {
   }
 
   try {
-    // 1. Try finding the Spotify track ID via search results
-    const ddgRes = await fetch(
-      `https://html.duckduckgo.com/html/?q=${encodeURIComponent(
-        `site:open.spotify.com/track ${query}`
-      )}`,
-      {
-        headers: {
-          "User-Agent":
-            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
-        },
-        next: { revalidate: 86400 },
-      }
+    // 1. Free official iTunes Search API (reliable on Vercel, returns instant 30s M4A audio preview)
+    const itunesRes = await fetch(
+      `https://itunes.apple.com/search?term=${encodeURIComponent(
+        query
+      )}&media=music&limit=1`,
+      { next: { revalidate: 86400 } }
     );
-    const html = await ddgRes.text();
-    const spotifyMatch = html.match(
-      /open\.spotify\.com\/track\/([a-zA-Z0-9]{22})/
-    );
+    const itunesData = await itunesRes.json();
+    const match = itunesData?.results?.[0];
 
-    if (spotifyMatch?.[1]) {
+    if (match?.previewUrl) {
       return NextResponse.json({
-        provider: "spotify",
-        id: spotifyMatch[1],
+        provider: "audio",
+        previewUrl: match.previewUrl,
+        artwork: match.artworkUrl100,
+        trackViewUrl: match.trackViewUrl,
       });
     }
 
-    // 2. Fallback: find a YouTube video ID so the song still plays inline
+    // 2. Fallback: YouTube search videoId for Burmese indie/local releases not on iTunes
     const ytRes = await fetch(
       `https://www.youtube.com/results?search_query=${encodeURIComponent(
         `${query} official audio`
@@ -57,8 +51,8 @@ export async function GET(req: Request) {
       });
     }
 
-    return NextResponse.json({ provider: null, id: null });
+    return NextResponse.json({ provider: null });
   } catch {
-    return NextResponse.json({ provider: null, id: null }, { status: 500 });
+    return NextResponse.json({ provider: null }, { status: 500 });
   }
 }
