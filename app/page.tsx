@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   Activity,
   ArrowUpDown,
@@ -9,12 +9,14 @@ import {
   ExternalLink,
   Moon,
   Music2,
+  Pause,
   Play,
   Search,
   SlidersHorizontal,
   Smile,
   Sparkles,
   Sun,
+  Volume2,
   Zap,
 } from "lucide-react";
 import {
@@ -46,9 +48,9 @@ export default function MyanmarSpotifyPulsePage() {
   const [sortField, setSortField] = useState<SortField>("popularity");
   const [sortAsc, setSortAsc] = useState(false);
 
-  // Spotlight & Inline Audio Player State
+  // Spotlight & Sleek Audio Player State
   const [manualTrackId, setManualTrackId] = useState<string | null>(null);
-  const [showPlayer, setShowPlayer] = useState(false);
+  const [isPlaying, setIsPlaying] = useState(false);
   const [resolvedMedia, setResolvedMedia] = useState<{
     provider: "spotify" | "audio" | "youtube" | null;
     id?: string | null;
@@ -56,6 +58,9 @@ export default function MyanmarSpotifyPulsePage() {
     artwork?: string | null;
     loading: boolean;
   }>({ provider: null, loading: false });
+
+  const ytIframeRef = useRef<HTMLIFrameElement | null>(null);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
 
   useEffect(() => {
     loadAllTracks().then((data) => {
@@ -112,9 +117,9 @@ export default function MyanmarSpotifyPulsePage() {
     return filteredTracks[0];
   }, [filteredTracks, manualTrackId]);
 
-  // Automatically resolve inline audio preview / embed when player is open
+  // Resolve track audio whenever a track is selected while playing (or when Play is clicked)
   useEffect(() => {
-    if (!showPlayer || !activeTrack) return;
+    if (!isPlaying || !activeTrack) return;
 
     if (activeTrack.spotifyId) {
       setResolvedMedia({
@@ -126,7 +131,7 @@ export default function MyanmarSpotifyPulsePage() {
     }
 
     let cancelled = false;
-    setResolvedMedia({ provider: null, loading: true });
+    setResolvedMedia((prev) => ({ ...prev, loading: true }));
 
     fetch(
       `/api/resolve-track?q=${encodeURIComponent(
@@ -154,7 +159,28 @@ export default function MyanmarSpotifyPulsePage() {
     return () => {
       cancelled = true;
     };
-  }, [showPlayer, activeTrack]);
+  }, [isPlaying, activeTrack]);
+
+  // Sync Play/Pause command to hidden YouTube iframe or HTML5 audio
+  useEffect(() => {
+    if (resolvedMedia.provider === "youtube" && ytIframeRef.current?.contentWindow) {
+      ytIframeRef.current.contentWindow.postMessage(
+        JSON.stringify({
+          event: "command",
+          func: isPlaying ? "playVideo" : "pauseVideo",
+          args: [],
+        }),
+        "*"
+      );
+    }
+    if (resolvedMedia.provider === "audio" && audioRef.current) {
+      if (isPlaying) {
+        audioRef.current.play().catch(() => {});
+      } else {
+        audioRef.current.pause();
+      }
+    }
+  }, [isPlaying, resolvedMedia]);
 
   const topArtists = useMemo(() => {
     const counts: Record<string, number> = {};
@@ -215,6 +241,30 @@ export default function MyanmarSpotifyPulsePage() {
         isDark ? "bg-[#070B0E] text-zinc-100" : "bg-[#F4F7F6] text-zinc-900"
       }`}
     >
+      {/* Hidden Background YouTube Audio Engine (zero scrunched video box) */}
+      {resolvedMedia.provider === "youtube" && resolvedMedia.id && (
+        <iframe
+          ref={ytIframeRef}
+          key={resolvedMedia.id}
+          title="Background audio stream"
+          src={`https://www.youtube.com/embed/${resolvedMedia.id}?autoplay=1&enablejsapi=1&controls=0`}
+          allow="autoplay; encrypted-media"
+          className="fixed -left-[9999px] -top-[9999px] w-1 h-1 opacity-0 pointer-events-none"
+        />
+      )}
+
+      {/* Hidden HTML5 Audio Engine when iTunes preview is used */}
+      {resolvedMedia.provider === "audio" && resolvedMedia.previewUrl && (
+        <audio
+          ref={audioRef}
+          key={resolvedMedia.previewUrl}
+          src={resolvedMedia.previewUrl}
+          autoPlay
+          onEnded={() => setIsPlaying(false)}
+          className="hidden"
+        />
+      )}
+
       {/* Top Glass Header */}
       <header
         className={`sticky top-0 z-30 border-b backdrop-blur-xl ${
@@ -322,7 +372,7 @@ export default function MyanmarSpotifyPulsePage() {
 
         {/* Hero Bento Grid */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-          {/* Left 7 Cols: Track Spotlight + Inline Audio Player */}
+          {/* Left 7 Cols: Track Spotlight + Clean Custom Audio Pill Bar */}
           <div
             className={`lg:col-span-7 rounded-3xl border p-6 sm:p-7 flex flex-col justify-between relative overflow-hidden ${
               isDark
@@ -368,11 +418,20 @@ export default function MyanmarSpotifyPulsePage() {
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex flex-wrap items-center gap-2.5">
                   <button
-                    onClick={() => setShowPlayer(!showPlayer)}
-                    className="px-4 py-2 rounded-full bg-gradient-to-r from-[#1DB954] via-emerald-400 to-cyan-300 text-black text-xs font-extrabold uppercase tracking-wider shadow-[0_0_25px_rgba(29,185,84,0.35)] inline-flex items-center gap-1.5 cursor-pointer hover:opacity-95 transition-opacity"
+                    onClick={() => setIsPlaying(!isPlaying)}
+                    className="px-5 py-2.5 rounded-full bg-gradient-to-r from-[#1DB954] via-emerald-400 to-cyan-300 text-black text-xs font-extrabold uppercase tracking-wider shadow-[0_0_25px_rgba(29,185,84,0.35)] inline-flex items-center gap-2 cursor-pointer hover:opacity-95 transition-opacity"
                   >
-                    <Play className="w-3.5 h-3.5 fill-black" />
-                    <span>{showPlayer ? "Hide Player" : "Play Track"}</span>
+                    {isPlaying ? (
+                      <>
+                        <Pause className="w-3.5 h-3.5 fill-black" />
+                        <span>Pause Track</span>
+                      </>
+                    ) : (
+                      <>
+                        <Play className="w-3.5 h-3.5 fill-black" />
+                        <span>Play Track</span>
+                      </>
+                    )}
                   </button>
 
                   <span
@@ -397,106 +456,89 @@ export default function MyanmarSpotifyPulsePage() {
                   </span>
                 </div>
 
-                <span className="text-xs text-zinc-400">
-                  Click any song below to play &amp; inspect
-                </span>
+                {/* External quick-open icons */}
+                {activeTrack && (
+                  <div className="flex items-center gap-2">
+                    <a
+                      href={`https://open.spotify.com/search/${encodeURIComponent(
+                        `${activeTrack.title} ${activeTrack.artist}`
+                      )}`}
+                      target="_blank"
+                      rel="noreferrer"
+                      className={`px-3 py-1.5 rounded-full border text-[11px] font-semibold inline-flex items-center gap-1 transition-colors ${
+                        isDark
+                          ? "bg-white/5 border-white/10 text-zinc-300 hover:border-[#1DB954] hover:text-[#1DB954]"
+                          : "bg-black/5 border-black/10 text-zinc-700 hover:border-[#1DB954]"
+                      }`}
+                    >
+                      Spotify <ExternalLink className="w-3 h-3" />
+                    </a>
+                  </div>
+                )}
               </div>
 
-              {/* Inline Audio / Spotify / YouTube Player */}
-              {showPlayer && activeTrack && (
-                <div className="pt-1">
-                  {resolvedMedia.loading ? (
-                    <div
-                      className={`h-[84px] rounded-2xl border flex items-center justify-center text-xs font-mono ${
-                        isDark
-                          ? "bg-black/40 border-white/10 text-[#1DB954]"
-                          : "bg-white/80 border-black/10 text-emerald-700"
-                      }`}
-                    >
-                      Loading audio player for {activeTrack.title}...
-                    </div>
-                  ) : resolvedMedia.provider === "audio" &&
-                    resolvedMedia.previewUrl ? (
-                    <div
-                      className={`p-3.5 rounded-2xl border flex items-center gap-3.5 ${
-                        isDark
-                          ? "bg-black/50 border-white/15"
-                          : "bg-white/90 border-black/10"
-                      }`}
-                    >
-                      {resolvedMedia.artwork && (
-                        <img
-                          src={resolvedMedia.artwork}
-                          alt={activeTrack.title}
-                          className="w-12 h-12 rounded-xl object-cover shrink-0"
-                        />
-                      )}
-                      <audio
-                        key={resolvedMedia.previewUrl}
-                        src={resolvedMedia.previewUrl}
-                        controls
-                        autoPlay
-                        className="w-full h-10"
+              {/* Sleek Custom Glass Now-Playing Strip (No Scrunched Video!) */}
+              {activeTrack && (isPlaying || resolvedMedia.provider) && (
+                <div
+                  className={`px-4 py-3 rounded-2xl border flex items-center justify-between gap-4 ${
+                    isDark
+                      ? "bg-black/45 border-[#1DB954]/30"
+                      : "bg-white/90 border-emerald-500/30"
+                  }`}
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    {/* Animated Equalizer Bars */}
+                    <div className="w-9 h-9 rounded-xl bg-[#1DB954]/15 border border-[#1DB954]/30 flex items-end justify-center gap-1 p-2 shrink-0">
+                      <span
+                        className={`w-1 bg-[#1DB954] rounded-full transition-all duration-300 ${
+                          isPlaying ? "h-4 animate-pulse" : "h-1.5"
+                        }`}
+                      />
+                      <span
+                        className={`w-1 bg-cyan-400 rounded-full transition-all duration-150 ${
+                          isPlaying ? "h-5 animate-bounce" : "h-2.5"
+                        }`}
+                      />
+                      <span
+                        className={`w-1 bg-[#1DB954] rounded-full transition-all duration-500 ${
+                          isPlaying ? "h-3 animate-pulse" : "h-1.5"
+                        }`}
                       />
                     </div>
-                  ) : resolvedMedia.provider === "spotify" &&
-                    resolvedMedia.id ? (
-                    <iframe
-                      key={resolvedMedia.id}
-                      title={`Spotify player for ${activeTrack.title}`}
-                      src={`https://open.spotify.com/embed/track/${resolvedMedia.id}?utm_source=generator&theme=${
-                        isDark ? 0 : 1
-                      }`}
-                      width="100%"
-                      height="152"
-                      allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture"
-                      loading="lazy"
-                      className="rounded-2xl border border-white/10"
-                    />
-                  ) : resolvedMedia.provider === "youtube" &&
-                    resolvedMedia.id ? (
-                    <iframe
-                      key={resolvedMedia.id}
-                      title={`Audio player for ${activeTrack.title}`}
-                      src={`https://www.youtube.com/embed/${resolvedMedia.id}?autoplay=1`}
-                      width="100%"
-                      height="152"
-                      allow="autoplay; encrypted-media; picture-in-picture"
-                      className="rounded-2xl border border-white/10"
-                    />
-                  ) : (
-                    <div
-                      className={`p-3.5 rounded-2xl border flex flex-wrap items-center justify-between gap-3 text-xs ${
-                        isDark
-                          ? "bg-black/40 border-white/15 text-zinc-300"
-                          : "bg-white/90 border-black/10 text-zinc-700"
-                      }`}
-                    >
-                      <span>Could not auto-embed this track—open directly:</span>
+
+                    <div className="min-w-0">
                       <div className="flex items-center gap-2">
-                        <a
-                          href={`https://open.spotify.com/search/${encodeURIComponent(
-                            `${activeTrack.title} ${activeTrack.artist}`
-                          )}`}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="px-3 py-1.5 rounded-full bg-[#1DB954] text-black font-bold inline-flex items-center gap-1"
-                        >
-                          Spotify <ExternalLink className="w-3 h-3" />
-                        </a>
-                        <a
-                          href={`https://music.youtube.com/search?q=${encodeURIComponent(
-                            `${activeTrack.title} ${activeTrack.artist}`
-                          )}`}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="px-3 py-1.5 rounded-full bg-rose-500 text-white font-bold inline-flex items-center gap-1"
-                        >
-                          YT Music <ExternalLink className="w-3 h-3" />
-                        </a>
+                        <span className="text-[10px] font-bold uppercase tracking-widest text-[#1DB954]">
+                          {resolvedMedia.loading
+                            ? "CONNECTING AUDIO STREAM..."
+                            : isPlaying
+                            ? "NOW PLAYING AUDIO"
+                            : "PAUSED"}
+                        </span>
                       </div>
+                      <p className="text-xs font-semibold truncate leading-[1.6]">
+                        {activeTrack.title} —{" "}
+                        <span className="text-zinc-400 font-normal">
+                          {activeTrack.artist}
+                        </span>
+                      </p>
                     </div>
-                  )}
+                  </div>
+
+                  <div className="flex items-center gap-2 shrink-0">
+                    <Volume2 className="w-4 h-4 text-[#1DB954]" />
+                    <button
+                      onClick={() => setIsPlaying(!isPlaying)}
+                      className="w-8 h-8 rounded-full bg-[#1DB954] text-black flex items-center justify-center cursor-pointer hover:scale-105 transition-transform"
+                      aria-label={isPlaying ? "Pause" : "Play"}
+                    >
+                      {isPlaying ? (
+                        <Pause className="w-3.5 h-3.5 fill-black" />
+                      ) : (
+                        <Play className="w-3.5 h-3.5 fill-black ml-0.5" />
+                      )}
+                    </button>
+                  </div>
                 </div>
               )}
             </div>
@@ -838,7 +880,7 @@ export default function MyanmarSpotifyPulsePage() {
                       key={track.id}
                       onClick={() => {
                         setManualTrackId(track.id);
-                        setShowPlayer(true);
+                        setIsPlaying(true);
                       }}
                       className={`cursor-pointer transition-colors ${
                         isSelected
@@ -851,12 +893,16 @@ export default function MyanmarSpotifyPulsePage() {
                       <td className="py-3.5 px-4">
                         <span
                           className={`w-8 h-8 rounded-full inline-flex items-center justify-center ${
-                            isSelected
+                            isSelected && isPlaying
                               ? "bg-[#1DB954] text-black"
                               : "bg-white/10 text-[#1DB954]"
                           }`}
                         >
-                          <Play className="w-3.5 h-3.5 fill-current" />
+                          {isSelected && isPlaying ? (
+                            <Pause className="w-3.5 h-3.5 fill-current" />
+                          ) : (
+                            <Play className="w-3.5 h-3.5 fill-current" />
+                          )}
                         </span>
                       </td>
                       <td className="py-3.5 px-3 font-mono text-zinc-400">
